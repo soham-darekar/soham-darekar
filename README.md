@@ -40,3 +40,15 @@ Coming Soon! I'm currently building practical projects in Data Engineering and A
 
 ⭐ *Building, Learning and Growing Every Day.*
 
+## 📊 GitHub Statistics
+
+![GitHub Stats](https://github-readme-stats.vercel.app/api?username=soham-darekar&show_icons=true&theme=tokyonight)
+
+## 💻 Most Used Languages
+
+![Top Languages](https://github-readme-stats.vercel.app/api/top-langs/?username=soham-darekar&layout=compact&theme=tokyonight)
+
+## 🔥 Contribution Streak
+
+![GitHub Streak](https://streak-stats.demolab.com?user=soham-darekar&theme=tokyonight)
+
