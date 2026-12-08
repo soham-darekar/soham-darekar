@@ -1,10 +1,18 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 
-from src.auth import AuthenticationError, authenticate_user, register_user
+from src.auth import (
+    AuthenticationError,
+    authenticate_user,
+    register_user,
+    send_registration_otp,
+    verify_registration_otp,
+)
 from src.data_processing import (
     CATEGORICAL_FEATURES,
     FEATURE_COLUMNS,
@@ -47,12 +55,38 @@ class AuthenticationTests(unittest.TestCase):
     def tearDown(self):
         self.temporary_directory.cleanup()
 
+    def register_verified_user(self, username, email, password):
+        smtp_environment = {
+            "OTP_HASH_SECRET": "test-otp-secret-" + ("x" * 48),
+            "SMTP_HOST": "smtp.example.test",
+            "SMTP_USERNAME": "test@example.test",
+            "SMTP_PASSWORD": "test-smtp-password",
+            "SMTP_FROM_EMAIL": "test@example.test",
+        }
+        with (
+            patch.dict(os.environ, smtp_environment),
+            patch("src.auth.send_otp_email") as send_email,
+        ):
+            user = register_user(
+                username,
+                email,
+                password,
+                database_path=self.database_path,
+            )
+            send_registration_otp(email, database_path=self.database_path)
+            otp = send_email.call_args.args[1]
+            verify_registration_otp(
+                email,
+                otp,
+                database_path=self.database_path,
+            )
+        return user
+
     def test_password_is_hashed_and_login_accepts_email(self):
-        user = register_user(
+        user = self.register_verified_user(
             "customer_1",
             "customer@example.com",
             "StrongPassword123",
-            database_path=self.database_path,
         )
         authenticated = authenticate_user(
             "customer@example.com",
@@ -63,11 +97,10 @@ class AuthenticationTests(unittest.TestCase):
         self.assertNotIn("password", authenticated)
 
     def test_login_rejects_wrong_password(self):
-        register_user(
+        self.register_verified_user(
             "customer_2",
             "customer2@example.com",
             "StrongPassword123",
-            database_path=self.database_path,
         )
         with self.assertRaises(AuthenticationError):
             authenticate_user("customer_2", "wrong", database_path=self.database_path)

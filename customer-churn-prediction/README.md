@@ -24,7 +24,7 @@ The model supports the IBM Telco schema. Required features are `gender`, `Senior
 
 ## Technologies
 
-Python 3.12, Streamlit, Pandas, NumPy, scikit-learn, SHAP, Plotly, Groq, SQLAlchemy, MySQL/PyMySQL, PostgreSQL/pg8000, REST/Requests, openpyxl, Matplotlib, Seaborn, SQLite, Joblib, and ReportLab.
+Python 3.12, Streamlit, Pandas, NumPy, scikit-learn, SHAP, Plotly, Groq, Argon2, SQLAlchemy, MySQL/PyMySQL, PostgreSQL/pg8000, REST/Requests, openpyxl, Matplotlib, Seaborn, SQLite, Joblib, and ReportLab.
 
 ## Project layout
 
@@ -34,7 +34,7 @@ main.py                Existing command-line EDA workflow
 data_cleaning.py       Existing dataset cleaning utility
 .streamlit/config.toml Streamlit theme and upload limit
 src/
-  auth.py              Registration, login, password hashing
+  auth.py              Registration, login, Argon2, email verification, password reset
   config.py            Project paths and upload limits
   dashboard.py         Dashboard and insights views
   data_processing.py   CSV parsing and IBM Telco schema validation
@@ -43,6 +43,7 @@ src/
   session_data.py      Session-scoped active data, source metadata, and cached predictions
   analytics.py         Computed churn and risk summaries
   database.py          SQLite schema and account activity
+  email_service.py     SMTP delivery and keyed OTP hashing
   modeling.py          Preprocessing, training, evaluation, prediction
   pages.py             Authentication, training, and prediction flows
   ai_pages.py          Explainability, chatbot, retention, and PDF pages
@@ -87,18 +88,25 @@ The app creates `data/churn_app.sqlite3` for accounts and prediction summaries, 
 
 ### Groq assistant configuration
 
-Create a `.env` file in the project root (it is ignored by Git):
+If you do not already have a `.env`, copy the example and then replace its placeholders. If `.env` already exists, preserve it and add the SMTP and OTP settings from `.env.example` rather than overwriting it:
 
 ```powershell
-GROQ_API_KEY=your-groq-api-key
-GROQ_MODEL=openai/gpt-oss-20b
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Alternatively, provide `GROQ_API_KEY` through the process environment or a secret manager. Never commit or share the key. The chatbot loads `.env` locally, sends aggregate dataset facts and a redacted question to Groq, and validates generated numeric claims against those facts. It never sends customer rows or identifiers.
+Set the SMTP host, port, username, password/app-password, and verified sender address in `.env`. STARTTLS is used by default on port 587; set `SMTP_USE_SSL=true` for implicit TLS (typically port 465). Generate a separate OTP hashing secret of at least 32 characters, for example:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Put the generated value in `OTP_HASH_SECRET`. OTPs are stored in SQLite only as keyed HMAC digests, expire after five minutes, and are limited to five verification attempts. Resends have a 60-second cooldown and a five-per-hour cap. Email credentials and the OTP hashing secret are read from environment variables or `.env`; they are not stored in the account database. Never commit `.env` or share its contents.
+
+Alternatively, provide the variables through the process environment or a secret manager. The chatbot loads `.env` locally, sends aggregate dataset facts and a redacted question to Groq, and validates generated numeric claims against those facts. It never sends customer rows or identifiers.
 
 ## Register and log in
 
-Open the local Streamlit URL, choose **Create account**, and enter a 3–30 character username, email address, and password. Passwords must be at least 10 characters and contain uppercase, lowercase, and numeric characters. Then log in with either username or email. Use **Log out** in the sidebar to end the current app session.
+Open the local Streamlit URL, choose **Create account**, and enter your name, a 3–30 character username, email address, and password. Passwords must be at least 10 characters and contain uppercase, lowercase, and numeric characters. Verify the email code before logging in. Use **Resend verification code** if needed; the resend cooldown and attempt limits apply. Use **Forgot password** to request a reset code and set a new password. Existing accounts are preserved as verified during database migration; legacy PBKDF2 hashes are upgraded to Argon2 after a successful login. Use **Log out** in the sidebar to end the current app session.
 
 ## Import data from multiple sources
 

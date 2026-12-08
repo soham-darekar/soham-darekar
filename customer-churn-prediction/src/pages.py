@@ -3,7 +3,15 @@ import hashlib
 import pandas as pd
 import streamlit as st
 
-from src.auth import AuthenticationError, authenticate_user, register_user
+from src.auth import (
+    AuthenticationError,
+    authenticate_user,
+    register_user,
+    request_password_reset_otp,
+    reset_password_with_otp,
+    send_registration_otp,
+    verify_registration_otp,
+)
 from src.config import MAX_UPLOAD_BYTES, SAMPLE_DATA_PATH
 from src.data_processing import (
     DatasetValidationError,
@@ -34,7 +42,9 @@ from src.session_data import (
 
 def render_authentication():
     st.subheader("Welcome")
-    login_tab, signup_tab = st.tabs(["Log in", "Create account"])
+    login_tab, signup_tab, reset_tab = st.tabs(
+        ["Log in", "Create account", "Forgot password"]
+    )
 
     with login_tab:
         with st.form("login_form"):
@@ -48,27 +58,160 @@ def render_authentication():
                 )
                 st.rerun()
             except AuthenticationError as exc:
-                st.error(str(exc))
+                if "valid email" in str(exc):
+                    st.error(str(exc))
+                else:
+                    st.info(
+                        "If the account is pending verification, a code was sent. "
+                        "Wait before retrying if you recently requested one."
+                    )
 
     with signup_tab:
-        with st.form("signup_form"):
-            username = st.text_input("Username")
-            email = st.text_input("Email")
-            password = st.text_input("Password", type="password")
-            confirmation = st.text_input("Confirm password", type="password")
-            submitted = st.form_submit_button("Create account", use_container_width=True)
-        if submitted:
+        _render_signup_flow()
+
+    with reset_tab:
+        _render_password_reset_flow()
+
+
+def _render_signup_flow():
+    if st.session_state.pop("signup_verified_notice", False):
+        st.success("Email verified. You can now log in.")
+
+    with st.form("signup_form"):
+        name = st.text_input("Name")
+        username = st.text_input("Username")
+        email = st.text_input("Email")
+        password = st.text_input("Password", type="password")
+        confirmation = st.text_input("Confirm password", type="password")
+        submitted = st.form_submit_button("Create account", use_container_width=True)
+    if submitted:
+        if password != confirmation:
+            st.error("The password and confirmation do not match.")
+        else:
+            try:
+                pending = register_user(username, email, password, name=name)
+                st.session_state["pending_verification_email"] = pending["email"]
+                if send_registration_otp(pending["email"]):
+                    st.success("A verification code was sent to your email address.")
+                else:
+                    st.info("If the account is pending verification, a code can be sent.")
+            except AuthenticationError as exc:
+                st.error(str(exc))
+
+    pending_email = st.session_state.get("pending_verification_email")
+    if pending_email:
+        st.info(f"Enter the six-digit code sent to **{pending_email}**.")
+        with st.form("email_verification_form"):
+            otp = st.text_input("Email verification code", type="password", max_chars=6)
+            verify_submitted = st.form_submit_button(
+                "Verify email", use_container_width=True
+            )
+        if verify_submitted:
+            try:
+                verify_registration_otp(pending_email, otp)
+                del st.session_state["pending_verification_email"]
+                st.session_state["signup_verified_notice"] = True
+                st.rerun()
+            except AuthenticationError as exc:
+                st.error(str(exc))
+        if st.button("Resend verification code", key="resend_signup_otp"):
+            try:
+                if send_registration_otp(pending_email):
+                    st.success("A new verification code was sent.")
+                else:
+                    st.info("If the account is pending verification, a code can be sent.")
+            except AuthenticationError as exc:
+                if "valid email" in str(exc):
+                    st.error(str(exc))
+                else:
+                    st.info(
+                        "If the account is pending verification, a code was sent. "
+                        "Wait before retrying if you recently requested one."
+                    )
+    else:
+        with st.expander("Already signed up? Resend a verification code"):
+            with st.form("resend_registration_form"):
+                resend_email = st.text_input("Email address")
+                resend_submitted = st.form_submit_button("Resend code")
+            if resend_submitted:
+                try:
+                    if send_registration_otp(resend_email):
+                        st.info("If the account is pending verification, a code was sent.")
+                        st.session_state["pending_verification_email"] = (
+                            resend_email.strip().casefold()
+                        )
+                        st.rerun()
+                    else:
+                        st.info("If the account is pending verification, a code was sent.")
+                except AuthenticationError as exc:
+                    if "valid email" in str(exc):
+                        st.error(str(exc))
+                    else:
+                        st.info(
+                            "If the account is pending verification, a code was sent. "
+                            "Wait before retrying if you recently requested one."
+                        )
+
+
+def _render_password_reset_flow():
+    if st.session_state.pop("password_reset_notice", False):
+        st.success("Password reset successfully. You can now log in.")
+
+    with st.form("password_reset_request_form"):
+        email = st.text_input("Account email address")
+        request_submitted = st.form_submit_button("Send password reset code")
+    if request_submitted:
+        try:
+            request_password_reset_otp(email)
+            st.session_state["pending_password_reset_email"] = (
+                email.strip().casefold()
+            )
+            st.info(
+                "If a verified account matches that address, a reset code was sent."
+            )
+        except AuthenticationError as exc:
+            if "valid email" in str(exc):
+                st.error(str(exc))
+            else:
+                st.info(
+                    "If a verified account matches that address, a reset code was sent. "
+                    "If no email arrives, wait before retrying or contact the administrator."
+                )
+
+    pending_email = st.session_state.get("pending_password_reset_email")
+    if pending_email:
+        st.caption("The code expires in five minutes. Check your email.")
+        with st.form("password_reset_form"):
+            otp = st.text_input("Password reset code", type="password", max_chars=6)
+            password = st.text_input("New password", type="password")
+            confirmation = st.text_input(
+                "Confirm new password", type="password"
+            )
+            reset_submitted = st.form_submit_button(
+                "Reset password", use_container_width=True
+            )
+        if reset_submitted:
             if password != confirmation:
                 st.error("The password and confirmation do not match.")
             else:
                 try:
-                    st.session_state["authenticated_user"] = register_user(
-                        username, email, password
-                    )
-                    st.success("Account created. You are now signed in.")
+                    reset_password_with_otp(pending_email, otp, password)
+                    del st.session_state["pending_password_reset_email"]
+                    st.session_state["password_reset_notice"] = True
                     st.rerun()
                 except AuthenticationError as exc:
                     st.error(str(exc))
+        if st.button("Resend reset code", key="resend_password_reset_otp"):
+            try:
+                request_password_reset_otp(pending_email)
+                st.info(
+                    "If a verified account matches that address, a reset code was sent."
+                )
+            except AuthenticationError:
+                st.info(
+                    "If a verified account matches that address, a reset code was sent. "
+                    "Wait before retrying if you recently requested one."
+                )
 
 
 def _read_sample_dataset():
