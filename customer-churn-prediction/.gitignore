@@ -8,8 +8,19 @@ env/
 __pycache__/
 *.py[cod]
 
+# Application data and trained models
+models/
+data/churn_app.sqlite3
+data/churn_app.sqlite3-shm
+data/churn_app.sqlite3-wal
+
 # Environment variables
 .env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
 
 # Jupyter
 .ipynb_checkpoints/
@@ -20,3 +31,5 @@ __pycache__/
 # OS files
 .DS_Store
 Thumbs.db
+# Test environment files
+.env.test
